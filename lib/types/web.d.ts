@@ -13,6 +13,12 @@ import { VisionToolkitRuntimeManager, type PreparedRuntimeGeneration, type Runti
 export declare const SETTINGS_ROUTE = "/_dsh/vision-toolkit/settings";
 /** Exact route used by the browser paste-inbox bridge. */
 export declare const INBOX_ROUTE = "/_dsh/vision-toolkit/inbox";
+/** Minimal workspace-registry face used to fence the inbox write directory. */
+interface WorkspaceRegistryLike {
+    list(): readonly {
+        path: string;
+    }[];
+}
 /** Public Settings snapshot; credential values are deliberately impossible here. */
 export interface VisionToolkitSettingsSnapshot {
     schemaVersion: 1;
@@ -63,7 +69,7 @@ export declare class VisionToolkitWebBackend {
     private save;
     private health;
     /** Handle the browser paste-inbox upload route. */
-    handleInbox(req: IncomingMessage, res: ServerResponse): Promise<void>;
+    handleInbox(req: IncomingMessage, res: ServerResponse, workspaceRegistry?: WorkspaceRegistryLike): Promise<void>;
     /** Handle the exact Settings route. */
     handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
 }
@@ -74,4 +80,5 @@ export declare class VisionToolkitWebBackend {
  * @param artifacts - signed Artifact handler.
  */
 export declare function installVisionToolkitWeb(ctx: Context, backend: VisionToolkitWebBackend, artifacts: ArtifactAccessController): void;
+export {};
 //# sourceMappingURL=web.d.ts.map

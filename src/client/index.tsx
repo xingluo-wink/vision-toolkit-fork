@@ -991,7 +991,7 @@ function installStyles(): () => void {
 }
 
 /** Required client services. */
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'sessions', 'conversation']
 
 /** Register dedicated Tool views and the Vision Settings section. */
 export function apply(ctx: ClientContext): void {

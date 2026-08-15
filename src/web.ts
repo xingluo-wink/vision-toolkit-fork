@@ -13,9 +13,10 @@ import { SettingsConflictError, type SettingsDescriptor } from '@deepseek-ai/dsh
 // Type-only import activates the optional httpServer Context declaration.
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { ArtifactAccessController, ARTIFACT_ROUTE_PREFIX } from './artifact-access.ts'
+import { isWithin } from './paths.ts'
 import {
   resolveConfig,
   VISION_TOOLKIT_SETTINGS_NAMESPACE,
@@ -61,6 +62,11 @@ interface InboxValue {
   name?: string
   bytes: number
   mediaType: string
+}
+
+/** Minimal workspace-registry face used to fence the inbox write directory. */
+interface WorkspaceRegistryLike {
+  list(): readonly { path: string }[]
 }
 
 function parseInboxRequest(value: unknown): InboxRequest {
@@ -315,7 +321,7 @@ export class VisionToolkitWebBackend {
   }
 
   /** Handle the browser paste-inbox upload route. */
-  async handleInbox(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async handleInbox(req: IncomingMessage, res: ServerResponse, workspaceRegistry?: WorkspaceRegistryLike): Promise<void> {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST')
       requestError(res, 405, 'method-not-allowed', 'Use POST')
@@ -347,13 +353,40 @@ export class VisionToolkitWebBackend {
         throw new RangeError(`image bytes must be between 1 and ${resolved.maxImageBytes}`)
       }
       if (!looksLikeImage(bytes, mediaType)) throw new TypeError('uploaded bytes are not a valid PNG/JPEG/WebP/GIF image')
-      let root = typeof parsed.cwd === 'string' && isAbsolute(parsed.cwd) ? parsed.cwd : process.cwd()
-      try {
-        if (!(await stat(root)).isDirectory()) throw new Error('cwd is not a directory')
-      } catch {
-        root = process.cwd()
-        if (!(await stat(root)).isDirectory()) throw new Error('no accessible workspace directory')
+      const allowedRoots: string[] = []
+      for (const workspace of workspaceRegistry?.list() ?? []) {
+        try {
+          allowedRoots.push(await realpath(workspace.path))
+        } catch {
+          // A registered workspace may have disappeared; it simply cannot host the inbox.
+        }
       }
+      for (const extra of resolved.allowedDirs) {
+        try {
+          allowedRoots.push(await realpath(extra))
+        } catch {
+          // Ignore inaccessible allowedDirs entries.
+        }
+      }
+      let root: string
+      if (typeof parsed.cwd === 'string' && isAbsolute(parsed.cwd)) {
+        let real: string
+        try {
+          real = await realpath(parsed.cwd)
+        } catch {
+          throw new TypeError('cwd is not an accessible directory')
+        }
+        const fenced = allowedRoots.find(candidate => isWithin(candidate, real))
+        if (fenced === undefined) throw new TypeError('cwd is outside the registered workspaces and allowedDirs')
+        root = real
+      } else if (allowedRoots.length > 0) {
+        const first = allowedRoots[0]
+        if (first === undefined) throw new TypeError('no registered workspace is available for the paste inbox')
+        root = first
+      } else {
+        throw new TypeError('no registered workspace is available for the paste inbox')
+      }
+      if (!(await stat(root)).isDirectory()) throw new TypeError('inbox root is not a directory')
       const dir = join(root, '.dsh-vision-toolkit', 'inbox')
       await mkdir(dir, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -443,8 +476,9 @@ export function installVisionToolkitWeb(
   backend: VisionToolkitWebBackend,
   artifacts: ArtifactAccessController,
 ): void {
-  ctx.inject(['webServer'], (webCtx) => {
+  ctx.inject(['webServer', 'workspaceRegistry'], (webCtx) => {
     webCtx.effect(() => {
+      const workspaceRegistry = (webCtx as Context & { get(name: string): unknown }).get('workspaceRegistry') as WorkspaceRegistryLike | undefined
       const detach = artifacts.attachRoute()
       const disposeArtifact = webCtx.webServer.register({
         kind: 'prefix',
@@ -459,7 +493,7 @@ export function installVisionToolkitWeb(
       const disposeInbox = webCtx.webServer.register({
         kind: 'exact',
         path: INBOX_ROUTE,
-        handler: (req, res) => backend.handleInbox(req, res),
+        handler: (req, res) => backend.handleInbox(req, res, workspaceRegistry),
       })
       return () => {
         disposeInbox()

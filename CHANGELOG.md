@@ -11,6 +11,12 @@ All notable user-facing changes to DSH Vision Toolkit are documented in this fil
 - Stable `User-Agent` on the bundled `vision_client.py` to avoid gateway `403` responses.
 - `webServer` route registration for DeepSeek Harness preview profiles.
 
+### Fixed
+
+- Declared `sessions` / `conversation` client service edges and `@deepseek-ai/dsh-client-ui-conversation` in `dsh.client.inject`.
+- Widened peer dependency ranges to `>=0.0.1-rc.1 <0.2.0` so DeepSeek Harness `0.1.0-rc.*` satisfies them.
+- Fenced paste-inbox writes to registered workspaces and `allowedDirs` through the `workspaceRegistry` service.
+
 ## [0.1.2] - 2026-08-11
 
 ### Changed
